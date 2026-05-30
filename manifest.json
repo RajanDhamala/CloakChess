@@ -1,0 +1,71 @@
+{
+  "manifest_version": 3,
+  "name": "CloakChess",
+  "version": "1.0.0",
+  "description": "Hide or replace Chess.com opponent ratings, names, avatars, titles, countries, and connection details.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "index.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.chess.com/game/*",
+    "https://www.chess.com/play/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.chess.com/game/*",
+        "https://www.chess.com/play/*"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [],
+      "matches": [
+        "https://www.chess.com/*"
+      ]
+    }
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "optimization_hints": {
+    "content_scripts": {
+      "matches": [
+        "https://www.chess.com/game/*",
+        "https://www.chess.com/play/*"
+      ],
+      "features": [
+        "passive_event_listeners",
+        "layout_optimizations"
+      ]
+    }
+  }
+}
+
