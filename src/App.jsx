@@ -3,12 +3,7 @@ import './index.css'
 
 
 function App() {
-  return (
-   <>
-   <Extern/>
-   </>
-      
-  )
+  return <Extern />
 }
 
 export default App

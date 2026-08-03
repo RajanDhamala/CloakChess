@@ -1,1 +1,45 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  background: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  padding: 4px;
+}
+
+/* Keep the browser popup edge clean while leaving the scroll thumb visible. */
+.cloakchess-popup {
+  scrollbar-color: rgb(100 116 139 / 38%) transparent;
+  scrollbar-width: thin;
+}
+
+.cloakchess-popup::-webkit-scrollbar {
+  width: 7px;
+}
+
+.cloakchess-popup::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cloakchess-popup::-webkit-scrollbar-thumb {
+  min-height: 36px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(100 116 139 / 38%);
+  background-clip: padding-box;
+}
+
+.cloakchess-popup::-webkit-scrollbar-thumb:hover {
+  background: rgb(71 85 105 / 58%);
+  background-clip: padding-box;
+}

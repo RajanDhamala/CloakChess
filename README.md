@@ -4,6 +4,10 @@ CloakChess is a Chrome extension for Chess.com live games. It hides or replaces 
 
 The extension is built for players who want a calmer game experience, reduce rating anxiety, and avoid judging moves based on opponent identity.
 
+## Preview
+
+![CloakChess extension popup](public/icons/preview.png)
+
 ## Developer
 
 Developed by Rajan Dhamala.
@@ -15,6 +19,9 @@ This project was created as a focused browser extension for Chess.com players wh
 - Hide opponent rating, username, avatar, title, country flag, and connection status.
 - Replace visible opponent details with a random chess player profile.
 - Auto-randomize the replacement player when a new game starts.
+- Keep the same replacement player when auto-randomize is disabled or a game is reloaded.
+- Follow the opponent row when the board is flipped.
+- Restore the original Chess.com player details when CloakChess is disabled.
 - Save a custom replacement username, rating, avatar URL, and title.
 - Prevent the real opponent details from flashing during game load or route changes.
 - Supports Chess.com game URLs and the pre-game online play flow.
@@ -31,13 +38,14 @@ These match patterns let the extension run both during live games and while Ches
 
 ## How It Works
 
-`content.css` loads at `document_start` and hides sensitive opponent metadata before Chess.com can visibly paint it. `content.js` then replaces or handles each element and marks it with `data-cloakchess-ready="true"` so the safe value can be shown.
+`content.css` loads at `document_start` and hides sensitive opponent metadata before Chess.com can visibly paint it. `content.js` identifies the opponent row, replaces or handles each element, and marks it with `data-cloakchess-ready="true"` so the safe value can be shown.
 
-The script watches Chess.com's changing DOM with a `MutationObserver`, patches browser history route changes, and polls the current game id as a fallback. This keeps anonymized values applied when Chess.com re-renders the player row or starts a new game.
+The script watches relevant player-row and board-orientation changes with a filtered `MutationObserver` and polls the current game id as a lightweight fallback. It tracks the opponent by identity rather than assuming the opponent is always on top, so anonymization follows board flips and player-row re-renders.
 
 ## Popup Controls
 
-- `Enable CloakChess`: strict mode. Hides all supported opponent metadata.
+- `Enable CloakChess`: master switch. Turning it off restores the original Chess.com values.
+- `Hide All Opponent Details`: strict mode. Hides all supported opponent metadata.
 - `Anonymize Ratings`: hides the opponent rating.
 - `Anonymize Usernames`: hides the opponent username.
 - `Anonymize Profile Pictures`: hides the opponent avatar.
@@ -51,6 +59,8 @@ The script watches Chess.com's changing DOM with a `MutationObserver`, patches b
 ## Random vs Custom Replacement
 
 Auto-randomize is the default behavior. When it is enabled, every new game receives a new random replacement player.
+
+Each game keeps its assigned replacement through page reloads. CloakChess keeps only the 20 most recent game assignments in local extension storage.
 
 If you manually edit or save replacement settings, the extension treats that as a custom replacement and disables auto-randomize. Your custom values will keep being used until you turn `Auto-Randomize Players` back on.
 
@@ -69,10 +79,10 @@ No analytics, remote API calls, tracking scripts, or external servers are used b
 The extension requests these permissions:
 
 - `storage`: saves extension settings locally.
-- `activeTab`: allows popup actions to communicate with the active Chess.com tab.
-- `scripting`: allows the background script to inject the content script on Chess.com game/play page loads.
 
-Host permissions are limited to:
+The popup communicates with the declaratively loaded content script. No background worker, broad tab access, or runtime scripting permission is required.
+
+Declarative content-script access is limited to:
 
 - `https://www.chess.com/game/*`
 - `https://www.chess.com/play/*`
@@ -89,6 +99,12 @@ Run lint:
 
 ```bash
 npm run lint
+```
+
+Run behavior tests:
+
+```bash
+npm test
 ```
 
 Build the extension:
@@ -118,8 +134,8 @@ Manifest and content script changes require a full extension reload. A normal Ch
 
 Chess.com changes its DOM over time. The current selectors target the top/opponent player area using classes and attributes such as:
 
-- `#board-layout-player-top`
-- `.player-top`
+- `#board-layout-player-top` and `#board-layout-player-bottom`
+- `.player-top` and `.player-bottom`
 - `.player-tagline`
 - `[data-test-element="user-tagline-username"]`
 - `[data-cy="user-tagline-rating"]`
@@ -127,4 +143,4 @@ Chess.com changes its DOM over time. The current selectors target the top/oppone
 - `.connection-component`
 - `.player-avatar img`
 
-If anonymization stops working, inspect the live Chess.com player row and update the selector lists in `content.js` and the early-hide rules in `content.css` and `public/content.css`.
+If anonymization stops working, inspect the live Chess.com player row and update the selector lists in `content.js` and the early-hide rules in `content.css`.
