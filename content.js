@@ -17,6 +17,7 @@
   };
 
   let toggleStates = {
+    enabled: true,
     hideRating: false,
     hideUsername: false,
     hideProfilePic: false,
@@ -167,15 +168,35 @@
       "profilePic": "https://images.chesscomfiles.com/uploads/v1/user/8274000.18a13248.160x160o.8c8172fb260e@2x.jpeg",
       "countryClass": "country-in"
     }
-  ]
+  ];
 
   function getRandomUser() {
-    return randomUser[Math.floor(Math.random() * randomUser.length)];
+    return { ...randomUser[Math.floor(Math.random() * randomUser.length)] };
+  }
+
+  function getDifferentRandomUser(previousUser = selectedUser) {
+    if (randomUser.length < 2 || !previousUser?.username) return getRandomUser();
+
+    const previousIndex = randomUser.findIndex((user) => user.username === previousUser.username);
+    if (previousIndex === -1) return getRandomUser();
+
+    const offset = 1 + Math.floor(Math.random() * (randomUser.length - 1));
+    return { ...randomUser[(previousIndex + offset) % randomUser.length] };
   }
 
   let selectedUser = getRandomUser();
+  let opponentRoot = null;
+  let opponentIdentity = null;
+  let selfIdentity = null;
+  let pendingUpdates = false;
+  let rafId = null;
+  let gameIdPollId = null;
+  let originalStates = new WeakMap();
+  const modifiedElements = new Set();
+  const insertedElements = new Set();
 
   const storageDefaults = {
+    CLOAKCHESS_ENABLED: true,
     STRICT_MODE: false,
     HIDE_RATING: false,
     HIDE_USERNAME: false,
@@ -185,6 +206,9 @@
     HIDE_CONNECTION: false,
     RANDOMIZE_ENABLED: true,
     CUSTOM_PLAYER_ENABLED: false,
+    CUSTOM_PLAYER: null,
+    FROZEN_PLAYER: null,
+    RECENT_GAME_PLAYERS: {},
     username: '',
     rating: '',
     profilePic: '',
@@ -198,102 +222,171 @@
       '.board-layout-player-top',
       '.player-top'
     ],
+    playerBottom: [
+      '#board-layout-player-bottom',
+      '.board-layout-player-bottom',
+      '.player-bottom'
+    ],
     tagline: [
-      '#board-layout-player-top .player-tagline .cc-user-block-component',
-      '#board-layout-player-top .player-tagline > div',
-      '#board-layout-player-top .player-tagline',
-      '.board-layout-player-top .player-tagline .cc-user-block-component',
-      '.board-layout-player-top .player-tagline > div',
-      '.board-layout-player-top .player-tagline',
-      '.player-top .player-tagline > div',
-      '.player-top .player-tagline'
+      '.player-tagline .cc-user-block-component',
+      '.player-tagline > div',
+      '.player-tagline'
     ],
     username: [
-      '#board-layout-player-top [data-test-element="user-tagline-username"]',
-      '#board-layout-player-top .cc-user-username-component',
-      '.board-layout-player-top [data-test-element="user-tagline-username"]',
-      '.board-layout-player-top .cc-user-username-component',
-      '.player-top [data-test-element="user-tagline-username"]',
-      '.player-top .cc-user-username-component',
-      '#board-layout-player-top [class*="username"]',
-      '.player-top [class*="username"]'
+      '[data-test-element="user-tagline-username"]',
+      '.cc-user-username-component',
+      '[class*="username"]'
     ],
     rating: [
-      '#board-layout-player-top [data-cy="user-tagline-rating"]',
-      '#board-layout-player-top .cc-user-rating-white',
-      '.board-layout-player-top [data-cy="user-tagline-rating"]',
-      '.board-layout-player-top .cc-user-rating-white',
-      '.player-top [data-cy="user-tagline-rating"]',
-      '.player-top .cc-user-rating-white',
-      '#board-layout-player-top [class*="rating"]',
-      '.player-top [class*="rating"]'
+      '[data-cy="user-tagline-rating"]',
+      '.cc-user-rating-white',
+      '[class*="rating"]'
     ],
     profilePic: [
-      '#board-layout-player-top .player-avatar [data-cy="avatar"]',
-      '#board-layout-player-top .player-avatar img',
-      '.board-layout-player-top .player-avatar [data-cy="avatar"]',
-      '.board-layout-player-top .player-avatar img',
-      '.player-top .player-avatar [data-cy="avatar"]',
-      '#board-layout-player-top [class*="avatar"] img',
-      '.player-top .player-avatar img',
-      '.player-top [class*="avatar"] img'
+      '.player-avatar [data-cy="avatar"]',
+      '.player-avatar img',
+      '[class*="avatar"] img'
     ],
     title: [
-      '#board-layout-player-top .cc-user-title-component',
-      '.board-layout-player-top .cc-user-title-component',
-      '.player-top .cc-user-title-component',
-      '#board-layout-player-top [data-test-element*="title"]',
-      '.player-top [data-test-element*="title"]',
-      '#board-layout-player-top [class*="user-title"]',
-      '.player-top [class*="title"]'
+      '.cc-user-title-component',
+      '[data-test-element*="title"]',
+      '[class*="user-title"]',
+      '[class*="title"]'
     ],
     flag: [
-      '#board-layout-player-top .cc-country-flag-component',
-      '#board-layout-player-top .country-flags-component',
-      '.board-layout-player-top .cc-country-flag-component',
-      '.board-layout-player-top .country-flags-component',
-      '.player-top .cc-country-flag-component',
-      '.player-top .country-flags-component',
-      '#board-layout-player-top [class^="country-"]',
-      '#board-layout-player-top [class*=" country-"]',
-      '.player-top [class^="country-"]',
-      '.player-top [class*=" country-"]'
+      '.cc-country-flag-component',
+      '.country-flags-component',
+      '[class^="country-"]',
+      '[class*=" country-"]'
     ],
     connection: [
-      '#board-layout-player-top .connection-component',
-      '.board-layout-player-top .connection-component',
-      '.player-top .connection-component',
-      '#board-layout-player-top [class*="connection-"]',
-      '.player-top [class*="connection-"]'
+      '.connection-component',
+      '[class*="connection-"]'
     ],
     badge: [
-      '#board-layout-player-top .mvp-badge-component',
-      '#board-layout-player-top .mvp-badge-icon',
-      '.player-top .mvp-badge-component',
-      '.player-top .mvp-badge-icon'
+      '.mvp-badge-component',
+      '.mvp-badge-icon'
     ]
   };
 
-  function queryFirst(selectorList, root = document) {
+  const playerRootSelector = [...selectors.playerTop, ...selectors.playerBottom].join(',');
+
+  function queryMatches(selectorList, root = document) {
+    if (!root?.querySelectorAll) return [];
+
     for (const selector of selectorList) {
-      const el = root.querySelector(selector);
-      if (el) return el;
+      const matches = [...root.querySelectorAll(selector)];
+      if (matches.length > 0) return matches;
     }
-    return null;
+
+    return [];
+  }
+
+  function queryFirst(selectorList, root = document) {
+    return queryMatches(selectorList, root)[0] || null;
   }
 
   function saveSettings(values) {
-    chrome.storage?.local?.set(values)?.catch?.(console.error);
+    return chrome.storage?.local?.set(values)?.catch?.(console.error);
   }
 
-  function markElementReady(el) {
-    el?.setAttribute('data-cloakchess-ready', 'true');
+  function isPlayer(value) {
+    return Boolean(
+      value &&
+      value.username &&
+      value.rating &&
+      isValidProfilePic(value.profilePic) &&
+      value.title
+    );
+  }
+
+  function isValidProfilePic(value) {
+    return typeof value === 'string' && /^https:\/\/\S+$/i.test(value);
+  }
+
+  function copyPlayer(value) {
+    if (!value || typeof value !== 'object') return null;
+
+    return {
+      username: value.username || '',
+      rating: value.rating || '',
+      profilePic: value.profilePic || '',
+      title: value.title || '',
+      countryClass: value.countryClass || 'country-no'
+    };
+  }
+
+  function getGameIdFromUrl(url = window.location.href) {
+    const match = url.match(/\/game\/(?:live\/|daily\/)?(\d+)/);
+    return match ? match[1] : null;
+  }
+
+  function getRecentGamePlayer(values, gameId) {
+    if (!gameId) return null;
+    const player = copyPlayer(values.RECENT_GAME_PLAYERS?.[gameId]?.player);
+    return isPlayer(player) ? player : null;
+  }
+
+  async function saveRecentGamePlayer(gameId, player) {
+    if (!gameId || !isPlayer(player)) return;
+
+    const values = await chrome.storage.local.get({ RECENT_GAME_PLAYERS: {} });
+    const entries = {
+      ...values.RECENT_GAME_PLAYERS,
+      [gameId]: {
+        player: copyPlayer(player),
+        updatedAt: Date.now()
+      }
+    };
+    const recentEntries = Object.entries(entries)
+      .sort(([, left], [, right]) => right.updatedAt - left.updatedAt)
+      .slice(0, 20);
+
+    await saveSettings({ RECENT_GAME_PLAYERS: Object.fromEntries(recentEntries) });
+  }
+
+  function buildStoredCustomPlayer(values) {
+    const customPlayer = copyPlayer(values.CUSTOM_PLAYER) || {};
+    const storedPlayer = { ...selectedUser };
+    const flatValues = {
+      username: values.username,
+      rating: values.rating,
+      profilePic: values.profilePic,
+      title: values.title,
+      countryClass: values.countryClass
+    };
+
+    for (const [key, value] of Object.entries(customPlayer)) {
+      if (!value) continue;
+      if (key === 'profilePic' && !isValidProfilePic(value)) continue;
+      storedPlayer[key] = value;
+    }
+
+    for (const [key, value] of Object.entries(flatValues)) {
+      if (!value) continue;
+      if (key === 'profilePic' && !isValidProfilePic(value)) continue;
+      storedPlayer[key] = value;
+    }
+
+    return storedPlayer;
+  }
+
+  function setDocumentMode() {
+    const root = document.documentElement;
+    if (!root) return;
+
+    if (toggleStates.enabled) {
+      root.removeAttribute('data-cloakchess-disabled');
+    } else {
+      root.setAttribute('data-cloakchess-disabled', 'true');
+    }
   }
 
   function applyStoredSettings(values = {}) {
     const randomizeEnabled = values.RANDOMIZE_ENABLED !== false;
 
     toggleStates = {
+      enabled: values.CLOAKCHESS_ENABLED !== false,
       hideRating: Boolean(values.HIDE_RATING),
       hideUsername: Boolean(values.HIDE_USERNAME),
       hideProfilePic: Boolean(values.HIDE_PROFILE_PIC),
@@ -305,241 +398,397 @@
       customPlayerEnabled: randomizeEnabled ? false : Boolean(values.CUSTOM_PLAYER_ENABLED)
     };
 
-    const storedUser = {
-      username: values.username,
-      rating: values.rating,
-      profilePic: values.profilePic,
-      title: values.title,
-      countryClass: values.countryClass
-    };
+    if (toggleStates.customPlayerEnabled) {
+      selectedUser = buildStoredCustomPlayer(values);
+    } else if (!toggleStates.randomizeEnabled && isPlayer(values.FROZEN_PLAYER)) {
+      selectedUser = copyPlayer(values.FROZEN_PLAYER);
+    } else if (toggleStates.randomizeEnabled) {
+      const gamePlayer = getRecentGamePlayer(values, getGameIdFromUrl());
+      if (gamePlayer) selectedUser = gamePlayer;
+    }
 
-    const hasStoredUser = Object.values(storedUser).some(Boolean);
-    if (hasStoredUser && toggleStates.customPlayerEnabled) {
-      selectedUser = {
-        ...selectedUser,
-        ...Object.fromEntries(Object.entries(storedUser).filter(([, value]) => Boolean(value)))
+    setDocumentMode();
+  }
+
+  async function loadSettings() {
+    const values = await chrome.storage.local.get(storageDefaults);
+    applyStoredSettings(values);
+
+    if (toggleStates.customPlayerEnabled) {
+      if (!isPlayer(values.CUSTOM_PLAYER)) {
+        await saveSettings({ CUSTOM_PLAYER: copyPlayer(selectedUser) });
+      }
+    } else if (!toggleStates.randomizeEnabled) {
+      if (!isPlayer(values.FROZEN_PLAYER)) {
+        await saveSettings({ FROZEN_PLAYER: copyPlayer(selectedUser) });
+      }
+    } else if (currentGameId && !getRecentGamePlayer(values, currentGameId)) {
+      await saveRecentGamePlayer(currentGameId, selectedUser);
+    }
+
+    return values;
+  }
+
+  function getElementState(element) {
+    let state = originalStates.get(element);
+    if (!state) {
+      state = { attributes: new Map() };
+      originalStates.set(element, state);
+      modifiedElements.add(element);
+    }
+    return state;
+  }
+
+  function getSourceText(element) {
+    const state = originalStates.get(element);
+    if (!state?.text) return element.textContent || '';
+    if (element.textContent !== state.text.applied) return element.textContent || '';
+    return state.text.value;
+  }
+
+  function setTrackedText(element, value) {
+    const state = getElementState(element);
+    if (!state.text) {
+      state.text = { value: element.textContent || '', applied: null };
+    } else if (element.textContent !== state.text.applied) {
+      state.text.value = element.textContent || '';
+    }
+
+    state.text.applied = value;
+    if (element.textContent !== value) element.textContent = value;
+  }
+
+  function getSourceAttribute(element, name) {
+    const state = originalStates.get(element);
+    const attribute = state?.attributes.get(name);
+    const currentValue = element.getAttribute(name);
+    if (!attribute || currentValue !== attribute.applied) return currentValue;
+    return attribute.had ? attribute.value : null;
+  }
+
+  function setTrackedAttribute(element, name, value) {
+    const state = getElementState(element);
+    let attribute = state.attributes.get(name);
+    const currentValue = element.getAttribute(name);
+
+    if (!attribute) {
+      attribute = {
+        had: element.hasAttribute(name),
+        value: currentValue,
+        applied: null
       };
+      state.attributes.set(name, attribute);
+    } else if (currentValue !== attribute.applied) {
+      attribute.had = element.hasAttribute(name);
+      attribute.value = currentValue;
+    }
+
+    attribute.applied = value;
+    if (value === null) {
+      if (element.hasAttribute(name)) element.removeAttribute(name);
+    } else if (currentValue !== value) {
+      element.setAttribute(name, value);
     }
   }
 
-  function loadSettings() {
-    return chrome.storage.local.get(storageDefaults).then((values) => {
-      applyStoredSettings(values);
-      return values;
-    });
-  }
+  function setTrackedDisplay(element, value, priority = '') {
+    const state = getElementState(element);
+    const currentValue = element.style.getPropertyValue('display');
+    const currentPriority = element.style.getPropertyPriority('display');
 
-  function getGameIdFromUrl(url = window.location.href) {
-    const match = url.match(/\/game\/(?:live\/|daily\/)?(\d+)/);
-    return match ? match[1] : null;
-  }
-
-  let pendingUpdates = false;
-  let rafId = null;
-  let gameIdPollId = null;
-
-  function shouldRandomizeOnNewGame() {
-    return toggleStates.randomizeEnabled && !toggleStates.customPlayerEnabled;
-  }
-
-  function chooseRandomUserForNewGame() {
-    const previousUsername = selectedUser?.username;
-    let nextUser = getRandomUser();
-
-    if (randomUser.length > 1) {
-      while (nextUser.username === previousUsername) {
-        nextUser = getRandomUser();
-      }
+    if (!state.display) {
+      state.display = {
+        value: currentValue,
+        priority: currentPriority,
+        appliedValue: null,
+        appliedPriority: null
+      };
+    } else if (currentValue !== state.display.appliedValue || currentPriority !== state.display.appliedPriority) {
+      state.display.value = currentValue;
+      state.display.priority = currentPriority;
     }
 
-    selectedUser = nextUser;
-  }
-
-  function handleGameChange() {
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-    }
-
-    rafId = requestAnimationFrame(() => {
-      const newGameId = getGameIdFromUrl();
-      if (newGameId && newGameId !== currentGameId) {
-        console.log("♟️ Game changed to:", newGameId);
-        currentGameId = newGameId;
-        if (shouldRandomizeOnNewGame()) {
-          chooseRandomUserForNewGame();
-        }
-        scheduleUpdate();
-      } else if (!newGameId && currentGameId) {
-        currentGameId = null;
-      }
-      rafId = null;
-    });
-  }
-
-  function startGameIdPolling() {
-    if (gameIdPollId) return;
-
-    gameIdPollId = window.setInterval(handleGameChange, 500);
-  }
-
-  function scheduleUpdate() {
-    if (!pendingUpdates) {
-      pendingUpdates = true;
-      requestAnimationFrame(() => {
-        updateAllElements();
-        pendingUpdates = false;
-      });
+    state.display.appliedValue = value;
+    state.display.appliedPriority = priority;
+    if (value) {
+      element.style.setProperty('display', value, priority);
+    } else {
+      element.style.removeProperty('display');
     }
   }
 
-  function overrideHistoryMethods() {
-    const originalPushState = history.pushState;
-    const originalReplaceState = history.replaceState;
-
-    history.pushState = function(...args) {
-      originalPushState.apply(this, args);
-      handleGameChange();
-    };
-
-    history.replaceState = function(...args) {
-      originalReplaceState.apply(this, args);
-      handleGameChange();
-    };
-
-    window.addEventListener('popstate', handleGameChange, { passive: true });
-    window.addEventListener('scroll', () => { }, { passive: true });
-    window.addEventListener('touchstart', () => { }, { passive: true });
-    window.addEventListener('touchmove', () => { }, { passive: true });
-    window.addEventListener('wheel', () => { }, { passive: true });
+  function showTrackedElement(element) {
+    const state = originalStates.get(element);
+    if (!state?.display) return;
+    setTrackedDisplay(element, state.display.value, state.display.priority);
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    console.log(' Received message:', message);
+  function setTrackedClassName(element, value) {
+    const state = getElementState(element);
+    if (!state.className) {
+      state.className = { value: element.className, applied: null };
+    } else if (element.className !== state.className.applied) {
+      state.className.value = element.className;
+    }
+
+    state.className.applied = value;
+    if (element.className !== value) element.className = value;
+  }
+
+  function markElementReady(element) {
+    if (element) setTrackedAttribute(element, 'data-cloakchess-ready', 'true');
+  }
+
+  function restoreAllElements() {
     isExtensionUpdate = true;
 
-    switch (message.action) {
-      case 'HIDE_RATING':
-        toggleStates.hideRating = message.value;
-        saveSettings({ HIDE_RATING: message.value });
-        applyToggleStates();
-        break;
-      case 'HIDE_USERNAME':
-        toggleStates.hideUsername = message.value;
-        saveSettings({ HIDE_USERNAME: message.value });
-        applyToggleStates();
-        break;
-      case 'HIDE_PROFILE_PIC':
-        toggleStates.hideProfilePic = message.value;
-        saveSettings({ HIDE_PROFILE_PIC: message.value });
-        applyToggleStates();
-        break;
-      case 'HIDE_TITLE':
-        toggleStates.hideTitle = message.value;
-        saveSettings({ HIDE_TITLE: message.value });
-        applyToggleStates();
-        break;
-      case 'HIDE_COUNTRY':
-        toggleStates.hideCountry = message.value;
-        saveSettings({ HIDE_COUNTRY: message.value });
-        applyToggleStates();
-        break;
-      case 'HIDE_CONNECTION':
-        toggleStates.hideConnection = message.value;
-        saveSettings({ HIDE_CONNECTION: message.value });
-        applyToggleStates();
-        break;
-      case 'STRICT_MODE':
-        toggleStates.strictMode = message.value;
-        saveSettings({ STRICT_MODE: message.value });
-        applyToggleStates();
-        break;
-      case 'RANDOMIZE_ENABLED':
-        toggleStates.randomizeEnabled = message.value;
-        if (message.value) {
-          toggleStates.customPlayerEnabled = false;
-        }
-        saveSettings({
-          RANDOMIZE_ENABLED: message.value,
-          ...(message.value ? { CUSTOM_PLAYER_ENABLED: false } : {})
-        });
-        break;
-      case 'UPDATE_USERNAME':
-        lastExtensionValues.username = message.value;
-        selectedUser = { ...selectedUser, username: message.value };
-        toggleStates.customPlayerEnabled = true;
-        toggleStates.randomizeEnabled = false;
-        saveSettings({ username: message.value, CUSTOM_PLAYER_ENABLED: true, RANDOMIZE_ENABLED: false });
-        if (!toggleStates.hideUsername) {
-          updateUsername(message.value);
-        }
-        break;
-      case 'UPDATE_RATING':
-        lastExtensionValues.rating = message.value;
-        selectedUser = { ...selectedUser, rating: message.value };
-        toggleStates.customPlayerEnabled = true;
-        toggleStates.randomizeEnabled = false;
-        saveSettings({ rating: message.value, CUSTOM_PLAYER_ENABLED: true, RANDOMIZE_ENABLED: false });
-        if (!toggleStates.hideRating) {
-          updateRating(message.value);
-        }
-        break;
-      case 'UPDATE_PROFILE_PIC':
-      case 'UPDATE_PROFILEPIC':
-        lastExtensionValues.profilePic = message.value;
-        selectedUser = { ...selectedUser, profilePic: message.value };
-        toggleStates.customPlayerEnabled = true;
-        toggleStates.randomizeEnabled = false;
-        saveSettings({ profilePic: message.value, CUSTOM_PLAYER_ENABLED: true, RANDOMIZE_ENABLED: false });
-        if (!toggleStates.hideProfilePic) {
-          updateProfilePic(message.value);
-        }
-        break;
-      case 'UPDATE_TITLE':
-        lastExtensionValues.title = message.value;
-        selectedUser = { ...selectedUser, title: message.value };
-        toggleStates.customPlayerEnabled = true;
-        toggleStates.randomizeEnabled = false;
-        saveSettings({ title: message.value, CUSTOM_PLAYER_ENABLED: true, RANDOMIZE_ENABLED: false });
-        applyToggleStates();
-        break;
-      case 'UPDATE_USER_DATA':
-        selectedUser = {
-          ...selectedUser,
-          ...message.value
-        };
-        lastExtensionValues = {
-          ...lastExtensionValues,
-          ...message.value
-        };
-        toggleStates.customPlayerEnabled = true;
-        toggleStates.randomizeEnabled = false;
-        saveSettings({ ...message.value, CUSTOM_PLAYER_ENABLED: true, RANDOMIZE_ENABLED: false });
-        applyToggleStates();
-        break;
-      case 'ASSIGN_RANDOM_PLAYER':
-        selectedUser = getRandomUser();
-        lastExtensionValues = {
-          username: selectedUser.username,
-          rating: selectedUser.rating,
-          profilePic: selectedUser.profilePic,
-          title: selectedUser.title,
-          countryClass: selectedUser.countryClass
-        };
-        toggleStates.customPlayerEnabled = false;
-        saveSettings({ ...lastExtensionValues, CUSTOM_PLAYER_ENABLED: false });
-        applyToggleStates();
-        break;
-      default:
-        console.warn(' Unknown action:', message.action);
+    for (const element of insertedElements) {
+      element.remove?.();
     }
 
-    setTimeout(() => {
+    for (const element of modifiedElements) {
+      const state = originalStates.get(element);
+      if (!state || !element.isConnected) continue;
+
+      if (state.text) element.textContent = state.text.value;
+      if (state.className) element.className = state.className.value;
+      if (state.display) {
+        if (state.display.value) {
+          element.style.setProperty('display', state.display.value, state.display.priority);
+        } else {
+          element.style.removeProperty('display');
+        }
+      }
+      for (const [name, attribute] of state.attributes) {
+        if (attribute.had) {
+          element.setAttribute(name, attribute.value);
+        } else {
+          element.removeAttribute(name);
+        }
+      }
+    }
+
+    modifiedElements.clear();
+    insertedElements.clear();
+    originalStates = new WeakMap();
+    window.setTimeout(() => {
       isExtensionUpdate = false;
-    }, 100);
-    sendResponse({ status: 'success' });
-  });
+    }, 0);
+  }
+
+  function pruneDetachedElements() {
+    for (const element of modifiedElements) {
+      if (!element.isConnected) {
+        modifiedElements.delete(element);
+        originalStates.delete(element);
+      }
+    }
+    for (const element of insertedElements) {
+      if (!element.isConnected) insertedElements.delete(element);
+    }
+  }
+
+  function normalizeIdentity(value) {
+    return value?.trim().toLowerCase().replace(/^@/, '') || null;
+  }
+
+  function getPlayerIdentity(root) {
+    if (!root) return null;
+    const usernameElement = queryFirst(selectors.username, root);
+    const memberLink = usernameElement?.closest?.('a[href*="/member/"]') || root.querySelector('a[href*="/member/"]');
+    const href = memberLink ? getSourceAttribute(memberLink, 'href') : null;
+    const memberMatch = href?.match(/\/member\/([^/?#]+)/i);
+
+    if (memberMatch) {
+      try {
+        return normalizeIdentity(decodeURIComponent(memberMatch[1]));
+      } catch {
+        return normalizeIdentity(memberMatch[1]);
+      }
+    }
+
+    return usernameElement ? normalizeIdentity(getSourceText(usernameElement)) : null;
+  }
+
+  function getPlayerRoots() {
+    return {
+      top: queryFirst(selectors.playerTop),
+      bottom: queryFirst(selectors.playerBottom)
+    };
+  }
+
+  function refreshOpponentRoot() {
+    const roots = getPlayerRoots();
+    const candidates = [roots.top, roots.bottom].filter(Boolean);
+
+    if (!opponentIdentity && roots.top) {
+      opponentIdentity = getPlayerIdentity(roots.top);
+    }
+    if (!selfIdentity && roots.bottom) {
+      selfIdentity = getPlayerIdentity(roots.bottom);
+    }
+
+    let nextRoot = null;
+    if (opponentIdentity) {
+      nextRoot = candidates.find((root) => getPlayerIdentity(root) === opponentIdentity) || null;
+    }
+    if (!nextRoot && selfIdentity) {
+      nextRoot = candidates.find((root) => {
+        const identity = getPlayerIdentity(root);
+        return identity && identity !== selfIdentity;
+      }) || null;
+    }
+    if (!nextRoot && candidates.includes(opponentRoot)) nextRoot = opponentRoot;
+    if (!nextRoot) nextRoot = roots.top || roots.bottom || null;
+
+    const nextIdentity = getPlayerIdentity(nextRoot);
+    if (nextIdentity && nextIdentity !== selfIdentity) {
+      opponentIdentity = nextIdentity;
+    }
+
+    const rootChanged = nextRoot !== opponentRoot;
+    if (rootChanged) {
+      restoreAllElements();
+      opponentRoot?.removeAttribute?.('data-cloakchess-opponent');
+      opponentRoot = nextRoot;
+    }
+
+    for (const root of candidates) {
+      if (root === opponentRoot && toggleStates.enabled) {
+        if (root.getAttribute('data-cloakchess-opponent') !== 'true') {
+          root.setAttribute('data-cloakchess-opponent', 'true');
+        }
+      } else if (root.hasAttribute('data-cloakchess-opponent')) {
+        root.removeAttribute('data-cloakchess-opponent');
+      }
+    }
+
+    return rootChanged;
+  }
+
+  function getOpponentElements(selectorList) {
+    return opponentRoot ? queryMatches(selectorList, opponentRoot) : [];
+  }
+
+  function hideElement(selectorList) {
+    for (const element of getOpponentElements(selectorList)) {
+      setTrackedDisplay(element, 'none', 'important');
+    }
+  }
+
+  function showElement(selectorList) {
+    for (const element of getOpponentElements(selectorList)) {
+      showTrackedElement(element);
+      markElementReady(element);
+    }
+  }
+
+  function updateUsername(newUsername) {
+    if (!newUsername) return;
+
+    for (const element of getOpponentElements(selectors.username)) {
+      setTrackedText(element, newUsername);
+      markElementReady(element);
+
+      const memberLink = element.matches?.('a') ? element : element.closest?.('a[href]');
+      if (memberLink) {
+        setTrackedAttribute(memberLink, 'href', `/member/${encodeURIComponent(newUsername)}`);
+        if (memberLink.hasAttribute('title')) setTrackedAttribute(memberLink, 'title', newUsername);
+        if (memberLink.hasAttribute('aria-label')) setTrackedAttribute(memberLink, 'aria-label', newUsername);
+      }
+    }
+  }
+
+  function updateRating(newRating) {
+    if (!newRating) return;
+
+    for (const element of getOpponentElements(selectors.rating)) {
+      setTrackedText(element, `(${newRating})`);
+      markElementReady(element);
+    }
+  }
+
+  function updateProfilePic(imageUrl) {
+    if (!imageUrl) return;
+
+    for (const element of getOpponentElements(selectors.profilePic)) {
+      setTrackedAttribute(element, 'src', imageUrl);
+      setTrackedAttribute(element, 'srcset', `${imageUrl} 1x, ${imageUrl} 2x`);
+      setTrackedAttribute(element, 'data-src', null);
+      setTrackedAttribute(element, 'data-srcset', null);
+      setTrackedAttribute(element, 'alt', 'Anonymous opponent');
+      markElementReady(element);
+    }
+  }
+
+  function updateTitle(newTitle) {
+    if (!newTitle || !opponentRoot) return;
+    const existing = queryFirst(selectors.title, opponentRoot);
+
+    if (existing) {
+      setTrackedText(existing, newTitle);
+      markElementReady(existing);
+      return;
+    }
+
+    const container = queryFirst(selectors.tagline, opponentRoot);
+    if (!container) return;
+    const titleElement = document.createElement('a');
+    titleElement.className = 'cc-text-x-small-bold cc-user-title-component';
+    titleElement.href = '/members/titled-players';
+    titleElement.target = '_blank';
+    titleElement.rel = 'noopener noreferrer';
+    titleElement.textContent = newTitle;
+    titleElement.setAttribute('data-cloakchess-ready', 'true');
+    titleElement.setAttribute('data-cloakchess-inserted', 'true');
+    insertedElements.add(titleElement);
+    container.insertBefore(titleElement, container.firstChild);
+  }
+
+  function hideBadge() {
+    for (const badge of getOpponentElements(selectors.badge)) {
+      setTrackedDisplay(badge, 'none', 'important');
+    }
+  }
+
+  function updateCountryFlag(newCountryClass = 'country-no') {
+    if (!newCountryClass) return;
+    const countryBaseClasses = new Set([
+      'country-flags-component',
+      'cc-country-flag-component',
+      'cc-country-flag-small'
+    ]);
+
+    for (const container of getOpponentElements(selectors.flag)) {
+      const nextClasses = [...container.classList].filter((className) => {
+        return !className.startsWith('country-') || countryBaseClasses.has(className);
+      });
+      nextClasses.push(newCountryClass);
+      setTrackedClassName(container, [...new Set(nextClasses)].join(' '));
+      if (container.hasAttribute('title')) setTrackedAttribute(container, 'title', 'Anonymous country');
+      if (container.hasAttribute('aria-label')) setTrackedAttribute(container, 'aria-label', 'Anonymous country');
+      markElementReady(container);
+    }
+  }
+
+  function disableCloakChess() {
+    setDocumentMode();
+    restoreAllElements();
+    for (const root of Object.values(getPlayerRoots())) {
+      root?.removeAttribute?.('data-cloakchess-opponent');
+    }
+  }
 
   function applyToggleStates() {
+    setDocumentMode();
+    if (!toggleStates.enabled) {
+      disableCloakChess();
+      return;
+    }
+
+    refreshOpponentRoot();
+    if (!opponentRoot) return;
+
     const shouldHideUsername = toggleStates.hideUsername || toggleStates.strictMode;
     const shouldHideRating = toggleStates.hideRating || toggleStates.strictMode;
     const shouldHideProfilePic = toggleStates.hideProfilePic || toggleStates.strictMode;
@@ -551,45 +800,35 @@
       hideElement(selectors.username);
     } else {
       showElement(selectors.username);
-      if (lastExtensionValues.username) {
-        updateUsername(lastExtensionValues.username);
-      }
+      updateUsername(lastExtensionValues.username);
     }
 
     if (shouldHideRating) {
       hideElement(selectors.rating);
     } else {
       showElement(selectors.rating);
-      if (lastExtensionValues.rating) {
-        updateRating(lastExtensionValues.rating);
-      }
+      updateRating(lastExtensionValues.rating);
     }
 
     if (shouldHideProfilePic) {
       hideElement(selectors.profilePic);
     } else {
       showElement(selectors.profilePic);
-      if (lastExtensionValues.profilePic) {
-        updateProfilePic(lastExtensionValues.profilePic);
-      }
+      updateProfilePic(lastExtensionValues.profilePic);
     }
 
     if (shouldHideTitle) {
       hideElement(selectors.title);
     } else {
       showElement(selectors.title);
-      if (lastExtensionValues.title) {
-        updateTitle(lastExtensionValues.title);
-      }
+      updateTitle(lastExtensionValues.title);
     }
 
     if (shouldHideCountry) {
       hideElement(selectors.flag);
     } else {
       showElement(selectors.flag);
-      if (lastExtensionValues.countryClass) {
-        updateCountryFlag(lastExtensionValues.countryClass);
-      }
+      updateCountryFlag(lastExtensionValues.countryClass);
     }
 
     if (shouldHideConnection) {
@@ -601,250 +840,248 @@
     hideBadge();
   }
 
-  function hideElement(selectorList) {
-    const selectorsToUse = Array.isArray(selectorList) ? selectorList : [selectorList];
-    selectorsToUse.forEach((selector) => {
-      document.querySelectorAll(selector).forEach((el) => {
-        if (el.style.getPropertyValue('display') !== 'none') {
-          el.style.setProperty('display', 'none', 'important');
-        }
-      });
-    });
+  async function choosePlayerForGame(gameId) {
+    const values = await chrome.storage.local.get({ RECENT_GAME_PLAYERS: {} });
+    const storedPlayer = getRecentGamePlayer(values, gameId);
+    selectedUser = storedPlayer || getDifferentRandomUser();
+    if (!storedPlayer) await saveRecentGamePlayer(gameId, selectedUser);
   }
 
-  function showElement(selectorList) {
-    const selectorsToUse = Array.isArray(selectorList) ? selectorList : [selectorList];
-    selectorsToUse.forEach((selector) => {
-      document.querySelectorAll(selector).forEach((el) => {
-        markElementReady(el);
-        if (el.style.getPropertyValue('display') === 'none') {
-          el.style.removeProperty('display');
-        }
-      });
-    });
-  }
-
-  function updateUsername(newUsername) {
-    if (!newUsername) return;
-    const el = queryFirst(selectors.username);
-    if (el) {
-      el.textContent = newUsername;
-      markElementReady(el);
-    }
-  }
-
-  function updateRating(newRating) {
-    if (!newRating) return;
-    const el = queryFirst(selectors.rating);
-    if (el) {
-      el.textContent = `(${newRating})`;
-      markElementReady(el);
-    }
-  }
-
-  function updateProfilePic(imageUrl) {
-    if (!imageUrl) return;
-    const el = queryFirst(selectors.profilePic);
-    if (el) {
-      el.setAttribute('src', imageUrl);
-      el.setAttribute('srcset', `${imageUrl} 1x, ${imageUrl} 2x`);
-      el.removeAttribute('data-src');
-      el.removeAttribute('data-srcset');
-      el.src = imageUrl;
-      el.srcset = `${imageUrl} 1x, ${imageUrl} 2x`;
-      el.alt = 'Profile Pic';
-      markElementReady(el);
-    }
-  }
-
-  function updateTitle(newTitle) {
-    if (!newTitle) return;
-    const container = queryFirst(selectors.tagline);
-    if (!container) return;
-
-    const existing = queryFirst(selectors.title, container);
-    if (existing) {
-      existing.textContent = newTitle;
-      markElementReady(existing);
+  async function persistSelectedUser() {
+    if (toggleStates.customPlayerEnabled) {
+      await saveSettings({ CUSTOM_PLAYER: copyPlayer(selectedUser) });
+    } else if (toggleStates.randomizeEnabled) {
+      await saveRecentGamePlayer(currentGameId, selectedUser);
     } else {
-      const titleEl = document.createElement('a');
-      titleEl.className = 'cc-text-x-small-bold cc-user-title-component';
-      titleEl.href = '/members/titled-players';
-      titleEl.target = '_blank';
-      titleEl.textContent = newTitle;
-      markElementReady(titleEl);
-      container.insertBefore(titleEl, container.firstChild);
+      await saveSettings({ FROZEN_PLAYER: copyPlayer(selectedUser) });
     }
   }
 
-  function hideBadge() {
-    selectors.badge.forEach((selector) => {
-      document.querySelectorAll(selector).forEach((badge) => {
-        badge.style.display = 'none';
-      });
+  function scheduleUpdate() {
+    if (pendingUpdates) return;
+    pendingUpdates = true;
+    requestAnimationFrame(() => {
+      updateAllElements();
+      pendingUpdates = false;
     });
   }
 
-  function updateCountryFlag(newCountryClass = 'country-no') {
-    if (!newCountryClass) return;
-    const container = queryFirst(selectors.flag);
-    if (!container) return;
+  function handleGameChange() {
+    if (document.hidden || rafId) return;
 
-    const countryBaseClasses = new Set([
-      'country-flags-component',
-      'cc-country-flag-component',
-      'cc-country-flag-small'
-    ]);
-    const existingCountryClass = [...container.classList].find((cls) => {
-      return cls.startsWith('country-') && !countryBaseClasses.has(cls);
+    rafId = requestAnimationFrame(async () => {
+      try {
+        const newGameId = getGameIdFromUrl();
+        const gameChanged = newGameId !== currentGameId;
+
+        if (gameChanged) {
+          currentGameId = newGameId;
+          opponentIdentity = null;
+        }
+
+        const rootChanged = refreshOpponentRoot();
+
+        if (gameChanged && newGameId && toggleStates.randomizeEnabled && !toggleStates.customPlayerEnabled) {
+          await choosePlayerForGame(newGameId);
+        }
+
+        if (gameChanged || rootChanged) scheduleUpdate();
+      } catch (error) {
+        console.warn('CloakChess failed to handle a game change:', error);
+      } finally {
+        rafId = null;
+      }
     });
-    if (existingCountryClass) {
-      container.classList.replace(existingCountryClass, newCountryClass);
-    } else {
-      container.classList.add(newCountryClass);
+  }
+
+  function startGameIdPolling() {
+    if (gameIdPollId) return;
+    gameIdPollId = window.setInterval(handleGameChange, 1000);
+    window.addEventListener('popstate', handleGameChange, { passive: true });
+    document.addEventListener('visibilitychange', handleGameChange, { passive: true });
+  }
+
+  function nodeTouchesPlayerRoot(node) {
+    if (!node || node.nodeType !== 1) return false;
+    return Boolean(
+      node.matches?.(playerRootSelector) ||
+      node.closest?.(playerRootSelector) ||
+      node.querySelector?.(playerRootSelector)
+    );
+  }
+
+  function isRelevantMutation(mutation) {
+    const target = mutation.target?.nodeType === 3 ? mutation.target.parentElement : mutation.target;
+    if (nodeTouchesPlayerRoot(target)) return true;
+
+    if (mutation.type === 'attributes' && mutation.attributeName === 'class') {
+      return Boolean(target?.matches?.('chess-board, wc-chess-board, [id*="board"]'));
     }
-    markElementReady(container);
+
+    return [...mutation.addedNodes, ...mutation.removedNodes].some(nodeTouchesPlayerRoot);
   }
 
   function monitorDomChanges() {
-    const targetNode = queryFirst(selectors.playerTop) || document.body;
-    if (!targetNode) return;
+    if (observer || !document.body) return;
 
-    if (observer) observer.disconnect();
+    observer = new MutationObserver((mutations) => {
+      if (isExtensionUpdate || !mutations.some(isRelevantMutation)) return;
+      scheduleUpdate();
+    });
 
-    let updateTimeout = null;
-    const debouncedUpdate = () => {
-      if (updateTimeout) {
-        clearTimeout(updateTimeout);
-      }
-
-      updateTimeout = setTimeout(() => {
-        if (isExtensionUpdate) return;
-
-        requestAnimationFrame(() => {
-          const elements = {
-            username: queryFirst(selectors.username),
-            rating: queryFirst(selectors.rating),
-            profilePic: queryFirst(selectors.profilePic),
-            title: queryFirst(selectors.title),
-            country: queryFirst(selectors.flag)
-          };
-
-          const updates = [];
-
-          if (elements.username && lastExtensionValues.username &&
-            elements.username.textContent.trim().toLowerCase() !== lastExtensionValues.username.toLowerCase()) {
-            updates.push(() => updateUsername(lastExtensionValues.username));
-          }
-          if (elements.rating && lastExtensionValues.rating &&
-            elements.rating.textContent !== `(${lastExtensionValues.rating})`) {
-            updates.push(() => updateRating(lastExtensionValues.rating));
-          }
-          if (elements.profilePic && lastExtensionValues.profilePic &&
-            (elements.profilePic.currentSrc !== lastExtensionValues.profilePic ||
-              elements.profilePic.src !== lastExtensionValues.profilePic ||
-              !elements.profilePic.srcset.includes(lastExtensionValues.profilePic))) {
-            updates.push(() => updateProfilePic(lastExtensionValues.profilePic));
-          }
-          if (elements.title && lastExtensionValues.title &&
-            elements.title.textContent !== lastExtensionValues.title) {
-            updates.push(() => updateTitle(lastExtensionValues.title));
-          }
-          if (elements.country && lastExtensionValues.countryClass &&
-            !elements.country.classList.contains(lastExtensionValues.countryClass)) {
-            updates.push(() => updateCountryFlag(lastExtensionValues.countryClass));
-          }
-
-          requestAnimationFrame(() => {
-            isExtensionUpdate = true;
-            updates.forEach(update => update());
-            applyToggleStates();
-            setTimeout(() => {
-              isExtensionUpdate = false;
-            }, 50);
-          });
-        });
-      }, 16);
-    };
-
-    observer = new MutationObserver(debouncedUpdate);
-
-    observer.observe(targetNode, {
+    observer.observe(document.body, {
       childList: true,
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['src', 'srcset', 'data-src', 'data-srcset', 'class', 'style', 'alt'],
-      attributeOldValue: false,
+      attributeFilter: ['src', 'srcset', 'data-src', 'data-srcset', 'class', 'style', 'alt', 'href', 'aria-label', 'title']
     });
   }
 
-  function initializeExtension() {
-    const start = () => {
-      loadSettings()
-        .catch((error) => {
-          console.warn('CloakChess failed to load settings:', error);
-        })
-        .finally(() => {
-          currentGameId = getGameIdFromUrl();
-          updateAllElements();
-          retryUpdate();
-        });
+  function updateAllElements() {
+    if (!selectedUser) selectedUser = getRandomUser();
+
+    pruneDetachedElements();
+    lastExtensionValues = copyPlayer(selectedUser);
+    document.documentElement?.setAttribute('data-cloakchess-initialized', 'true');
+    isExtensionUpdate = true;
+    applyToggleStates();
+    monitorDomChanges();
+    window.setTimeout(() => {
+      isExtensionUpdate = false;
+    }, 0);
+  }
+
+  function retryUpdate(attempt = 0) {
+    if (attempt >= 8) return;
+    window.setTimeout(() => {
+      updateAllElements();
+      retryUpdate(attempt + 1);
+    }, 250);
+  }
+
+  function updateCustomPlayer(patch) {
+    const validPatch = Object.fromEntries(
+      Object.entries(patch).filter(([key, value]) => {
+        if (!value) return false;
+        return key !== 'profilePic' || isValidProfilePic(value);
+      })
+    );
+    selectedUser = { ...selectedUser, ...validPatch };
+    toggleStates.customPlayerEnabled = true;
+    toggleStates.randomizeEnabled = false;
+    saveSettings({
+      ...validPatch,
+      CUSTOM_PLAYER: copyPlayer(selectedUser),
+      CUSTOM_PLAYER_ENABLED: true,
+      RANDOMIZE_ENABLED: false
+    });
+    updateAllElements();
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    isExtensionUpdate = true;
+
+    const toggleActions = {
+      HIDE_RATING: 'hideRating',
+      HIDE_USERNAME: 'hideUsername',
+      HIDE_PROFILE_PIC: 'hideProfilePic',
+      HIDE_TITLE: 'hideTitle',
+      HIDE_COUNTRY: 'hideCountry',
+      HIDE_CONNECTION: 'hideConnection',
+      STRICT_MODE: 'strictMode',
+      CLOAKCHESS_ENABLED: 'enabled'
     };
 
-    if (document.readyState === "complete" || document.readyState === "interactive") {
+    if (toggleActions[message.action]) {
+      toggleStates[toggleActions[message.action]] = Boolean(message.value);
+      saveSettings({ [message.action]: Boolean(message.value) });
+      updateAllElements();
+    } else {
+      switch (message.action) {
+        case 'RANDOMIZE_ENABLED':
+          toggleStates.randomizeEnabled = Boolean(message.value);
+          if (message.value) {
+            toggleStates.customPlayerEnabled = false;
+            saveSettings({ RANDOMIZE_ENABLED: true, CUSTOM_PLAYER_ENABLED: false });
+            persistSelectedUser();
+          } else {
+            saveSettings({
+              RANDOMIZE_ENABLED: false,
+              FROZEN_PLAYER: copyPlayer(selectedUser)
+            });
+          }
+          break;
+        case 'UPDATE_USERNAME':
+          updateCustomPlayer({ username: message.value });
+          break;
+        case 'UPDATE_RATING':
+          updateCustomPlayer({ rating: message.value });
+          break;
+        case 'UPDATE_PROFILE_PIC':
+        case 'UPDATE_PROFILEPIC':
+          updateCustomPlayer({ profilePic: message.value });
+          break;
+        case 'UPDATE_TITLE':
+          updateCustomPlayer({ title: message.value });
+          break;
+        case 'UPDATE_USER_DATA':
+          updateCustomPlayer(message.value);
+          break;
+        case 'ASSIGN_RANDOM_PLAYER':
+          selectedUser = getDifferentRandomUser();
+          toggleStates.customPlayerEnabled = false;
+          saveSettings({ CUSTOM_PLAYER_ENABLED: false });
+          persistSelectedUser();
+          updateAllElements();
+          break;
+        default:
+          console.warn('CloakChess received an unknown action:', message.action);
+      }
+    }
+
+    window.setTimeout(() => {
+      isExtensionUpdate = false;
+    }, 0);
+    sendResponse({ status: 'success' });
+  });
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local') return;
+    const relevantKeys = new Set(Object.keys(storageDefaults));
+    if (!Object.keys(changes).some((key) => relevantKeys.has(key))) return;
+
+    loadSettings()
+      .then(scheduleUpdate)
+      .catch((error) => console.warn('CloakChess failed to refresh settings:', error));
+  });
+
+  function initializeExtension() {
+    currentGameId = getGameIdFromUrl();
+    const settingsPromise = loadSettings().catch((error) => {
+      console.warn('CloakChess failed to load settings:', error);
+    });
+
+    const start = () => {
+      settingsPromise.finally(() => {
+        updateAllElements();
+        retryUpdate();
+      });
+    };
+
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
       requestAnimationFrame(start);
     } else {
-      window.addEventListener("DOMContentLoaded", () => {
-        requestAnimationFrame(start);
-      }, { passive: true });
+      window.addEventListener('DOMContentLoaded', () => requestAnimationFrame(start), { once: true });
     }
   }
 
   initializeExtension();
-  overrideHistoryMethods();
   startGameIdPolling();
-
-  function updateAllElements() {
-    if (!selectedUser) {
-      selectedUser = getRandomUser();
-    }
-
-
-    lastExtensionValues = {
-      username: selectedUser.username,
-      rating: selectedUser.rating,
-      profilePic: selectedUser.profilePic,
-      title: selectedUser.title,
-      countryClass: selectedUser.countryClass
-    };
-
-    isExtensionUpdate = true;
-    applyToggleStates();
-    monitorDomChanges();
-
-    setTimeout(() => {
-      isExtensionUpdate = false;
-    }, 100);
-
-    console.log("🎮 Applied player data:", selectedUser.username, selectedUser.rating);
-  }
-
-  function retryUpdate(attempt = 0) {
-    if (attempt > 20) return;
-
-    window.setTimeout(() => {
-      updateAllElements();
-      retryUpdate(attempt + 1);
-    }, attempt < 5 ? 150 : 500);
-  }
 
   window.__cloakChessRefresh = () => {
     loadSettings()
-      .catch(console.warn)
-      .finally(() => {
-        scheduleUpdate();
-        retryUpdate();
-      });
+      .then(scheduleUpdate)
+      .catch((error) => console.warn('CloakChess failed to refresh:', error));
   };
 })();

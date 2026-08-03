@@ -1,33 +1,47 @@
-#board-layout-player-top [data-test-element="user-tagline-username"]:not([data-cloakchess-ready]),
-#board-layout-player-top [data-cy="user-tagline-rating"]:not([data-cloakchess-ready]),
-#board-layout-player-top .cc-user-username-component:not([data-cloakchess-ready]),
-#board-layout-player-top .cc-user-rating-white:not([data-cloakchess-ready]),
-#board-layout-player-top .cc-user-title-component:not([data-cloakchess-ready]),
-#board-layout-player-top .cc-country-flag-component:not([data-cloakchess-ready]),
-#board-layout-player-top .country-flags-component:not([data-cloakchess-ready]),
-#board-layout-player-top .connection-component:not([data-cloakchess-ready]),
-#board-layout-player-top .player-avatar img:not([data-cloakchess-ready]),
-.board-layout-player-top [data-test-element="user-tagline-username"]:not([data-cloakchess-ready]),
-.board-layout-player-top [data-cy="user-tagline-rating"]:not([data-cloakchess-ready]),
-.board-layout-player-top .cc-user-username-component:not([data-cloakchess-ready]),
-.board-layout-player-top .cc-user-rating-white:not([data-cloakchess-ready]),
-.board-layout-player-top .cc-user-title-component:not([data-cloakchess-ready]),
-.board-layout-player-top .cc-country-flag-component:not([data-cloakchess-ready]),
-.board-layout-player-top .country-flags-component:not([data-cloakchess-ready]),
-.board-layout-player-top .connection-component:not([data-cloakchess-ready]),
-.board-layout-player-top .player-avatar img:not([data-cloakchess-ready]),
-.player-top [data-test-element="user-tagline-username"]:not([data-cloakchess-ready]),
-.player-top [data-cy="user-tagline-rating"]:not([data-cloakchess-ready]),
-.player-top .cc-user-username-component:not([data-cloakchess-ready]),
-.player-top .cc-user-rating-white:not([data-cloakchess-ready]),
-.player-top .cc-user-title-component:not([data-cloakchess-ready]),
-.player-top .cc-country-flag-component:not([data-cloakchess-ready]),
-.player-top .country-flags-component:not([data-cloakchess-ready]),
-.player-top .connection-component:not([data-cloakchess-ready]),
-.player-top .player-avatar img:not([data-cloakchess-ready]),
-#board-layout-player-top .mvp-badge-component,
-#board-layout-player-top .mvp-badge-icon,
-.player-top .mvp-badge-component,
-.player-top .mvp-badge-icon {
+/*
+ * Prevent a short flash of real opponent details while content.js identifies
+ * the correct player row. The script marks every processed detail as ready.
+ *
+ * `data-cloakchess-disabled` means that replacement and every privacy filter
+ * are off. Individual hide filters still work when replacement is disabled.
+ */
+
+html:not([data-cloakchess-disabled="true"]):not([data-cloakchess-initialized="true"])
+  :is(#board-layout-player-top, .board-layout-player-top, .player-top)
+  :is(
+    [data-test-element="user-tagline-username"],
+    .cc-user-username-component,
+    [data-cy="user-tagline-rating"],
+    .cc-user-rating-white,
+    .player-avatar [data-cy="avatar"],
+    .player-avatar img,
+    .cc-user-title-component,
+    .cc-country-flag-component,
+    .country-flags-component,
+    .connection-component
+  ):not([data-cloakchess-ready]),
+
+html:not([data-cloakchess-disabled="true"])
+  [data-cloakchess-opponent="true"]
+  :is(
+    [data-test-element="user-tagline-username"],
+    .cc-user-username-component,
+    [data-cy="user-tagline-rating"],
+    .cc-user-rating-white,
+    .player-avatar [data-cy="avatar"],
+    .player-avatar img,
+    .cc-user-title-component,
+    .cc-country-flag-component,
+    .country-flags-component,
+    .connection-component
+  ):not([data-cloakchess-ready]),
+
+html:not([data-cloakchess-disabled="true"]):not([data-cloakchess-initialized="true"])
+  :is(#board-layout-player-top, .board-layout-player-top, .player-top)
+  :is(.mvp-badge-component, .mvp-badge-icon),
+
+html:not([data-cloakchess-disabled="true"])
+  [data-cloakchess-opponent="true"]
+  :is(.mvp-badge-component, .mvp-badge-icon):not([data-cloakchess-ready]) {
   display: none !important;
 }
