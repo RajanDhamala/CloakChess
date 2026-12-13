@@ -339,7 +339,7 @@ function ExtensionPopup() {
     <div className="cloakchess-popup flex max-h-[590px] w-[320px] flex-col overflow-x-hidden overflow-y-auto rounded-xl border border-slate-200/80 bg-white shadow-lg">
       <div className="sticky top-0 z-10 flex items-center border-b border-blue-800 bg-blue-700 p-3 text-white">
         <img
-          src="/icons/cloakchess-logo.png"
+          src="/icons/icon-128.png"
           alt=""
           className="mr-2 h-8 w-8 rounded-lg bg-white/95 p-0.5 ring-1 ring-white/40 shadow-sm"
         />
@@ -370,7 +370,7 @@ function ExtensionPopup() {
 
         <div className="mb-3 p-2 bg-gray-50 rounded-lg border border-gray-200">
           <Toggle
-            label="Enable Replacement Identity"
+            label="Enable CloakChess"
             icon={settings.CLOAKCHESS_ENABLED
               ? <EyeOff size={16} className="mr-2 text-blue-600" />
               : <Eye size={16} className="mr-2 text-gray-600" />}
@@ -379,7 +379,7 @@ function ExtensionPopup() {
             primary
           />
           <p className="px-1 pb-1 text-[10px] leading-4 text-gray-500">
-            Hide options below stay active when replacement is off.
+            Turn off to restore the original player details.
           </p>
         </div>
 
@@ -535,7 +535,7 @@ function ExtensionPopup() {
       </div>
 
       {showAbout && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4 relative">
             <button
               onClick={() => setShowAbout(false)}
@@ -564,7 +564,7 @@ function ExtensionPopup() {
               </li>
               <li className="flex items-start">
                 <User className="mr-2 mt-1 w-4 h-4 text-blue-600" />
-                <span>Hide usernames without enabling replacement</span>
+                <span>Hide usernames or show a replacement name</span>
               </li>
               <li className="flex items-start">
                 <ImageIcon className="mr-2 mt-1 w-4 h-4 text-blue-600" />
@@ -576,8 +576,9 @@ function ExtensionPopup() {
               </li>
             </ul>
 
-            <p className="mt-4 text-sm text-gray-700 font-medium italic">
-              Play chess based on moves, not reputations!
+            <p className="mt-4 text-xs text-gray-700">
+              Chess.com restricts unauthorized site modifications. For ratings
+              alone, use “Hide ratings during the game” in Chess.com’s Play settings.
             </p>
           </div>
         </div>

@@ -2,8 +2,7 @@
  * Prevent a short flash of real opponent details while content.js identifies
  * the correct player row. The script marks every processed detail as ready.
  *
- * `data-cloakchess-disabled` means that replacement and every privacy filter
- * are off. Individual hide filters still work when replacement is disabled.
+ * `data-cloakchess-disabled` disables replacement and all privacy filters.
  */
 
 html:not([data-cloakchess-disabled="true"]):not([data-cloakchess-initialized="true"])

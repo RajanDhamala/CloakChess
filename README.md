@@ -1,18 +1,20 @@
 # CloakChess
 
-CloakChess is a Chrome extension for Chess.com live games. It hides or replaces opponent-facing player details so players can focus on the board instead of ratings, names, titles, flags, avatars, or connection indicators.
+CloakChess is a Chrome extension that hides or replaces your opponent’s details in your own browser. It leaves both players’ accounts and actual ratings unchanged.
 
-The extension is built for players who want a calmer game experience, reduce rating anxiety, and avoid judging moves based on opponent identity.
+## Account risk
+
+CloakChess does not analyze positions, suggest moves, or play for you. Chess.com’s [Fair Play Policy](https://www.chess.com/legal/fair-play) covers assistance during play. Its [User Agreement](https://www.chess.com/legal/user-agreement) also restricts unauthorized software that changes the site. Page scripts can observe changes to the displayed player details. There is no guarantee of approval or protection from account action.
+
+For rating anxiety, Chess.com offers **Settings → Play → Live → Hide ratings during the game**. See the [Live Chess settings guide](https://support.chess.com/en/articles/8614003-how-do-i-manage-my-live-chess-settings). Check with Chess.com Support before using CloakChess in live games.
 
 ## Preview
 
-![CloakChess extension popup](public/icons/preview.png)
+![CloakChess extension popup](design-sources/preview.png)
 
 ## Developer
 
 Developed by Rajan Dhamala.
-
-This project was created as a focused browser extension for Chess.com players who prefer privacy-first, distraction-free games. The implementation is intentionally lightweight: it runs only on Chess.com game/play pages, stores settings locally in the browser, and does not send player data to an external server.
 
 ## Features
 
@@ -23,7 +25,7 @@ This project was created as a focused browser extension for Chess.com players wh
 - Follow the opponent row when the board is flipped.
 - Restore the original Chess.com player details when CloakChess is disabled.
 - Save a custom replacement username, rating, avatar URL, and title.
-- Prevent the real opponent details from flashing during game load or route changes.
+- Hide recognized player fields during initial page load to reduce flashes of real details.
 - Supports Chess.com game URLs and the pre-game online play flow.
 - Uses local browser storage for settings.
 
@@ -40,15 +42,15 @@ These match patterns let the extension run both during live games and while Ches
 
 `content.css` loads at `document_start` and hides sensitive opponent metadata before Chess.com can visibly paint it. `content.js` identifies the opponent row, replaces or handles each element, and marks it with `data-cloakchess-ready="true"` so the safe value can be shown.
 
-The script watches relevant player-row and board-orientation changes with a filtered `MutationObserver` and polls the current game id as a lightweight fallback. It tracks the opponent by identity rather than assuming the opponent is always on top, so anonymization follows board flips and player-row re-renders.
+The script initially assumes your player row is at the bottom. It then tracks player identities across board flips. A filtered `MutationObserver` batches player changes once per frame and skips clock and captured-piece updates. Navigation events handle game changes, with a URL check once per second on browsers without the Navigation API. Turning off CloakChess restores the details and disconnects the observer.
 
 ## Popup Controls
 
 - `Enable CloakChess`: master switch. Turning it off restores the original Chess.com values.
 - `Hide All Opponent Details`: strict mode. Hides all supported opponent metadata.
-- `Anonymize Ratings`: hides the opponent rating.
-- `Anonymize Usernames`: hides the opponent username.
-- `Anonymize Profile Pictures`: hides the opponent avatar.
+- `Hide Ratings`: hides the opponent rating.
+- `Hide Usernames`: hides the opponent username.
+- `Hide Profile Pictures`: hides the opponent avatar.
 - `Hide Titles`: hides title labels such as GM, IM, FM, etc.
 - `Hide Countries`: hides the country flag.
 - `Hide Connections`: hides the connection indicator.
@@ -68,11 +70,9 @@ When `Auto-Randomize Players` is turned back on, custom-player mode is cleared a
 
 ## Privacy
 
-CloakChess does not collect, transmit, sell, or share user data.
+The extension stores your settings, replacement profiles and up to 20 game IDs with their assigned profiles in Chrome’s local extension storage. It has no analytics or backend.
 
-The extension stores settings locally using Chrome extension storage, including toggle states and optional replacement values such as username, rating, avatar URL, and title. These values stay in the user's browser.
-
-No analytics, remote API calls, tracking scripts, or external servers are used by this extension.
+Displaying a replacement avatar can send a browser image request to `images.chesscomfiles.com` or the HTTPS host you chose. The extension sets `no-referrer` for replacement images. The image host can still receive your IP address and the requested URL. Use only trusted, public image URLs. Turn on **Hide Profile Pictures** to skip loading replacement avatars.
 
 ## Permissions
 
@@ -89,35 +89,18 @@ Declarative content-script access is limited to:
 
 ## Development
 
-Install dependencies:
+Use Node.js 24.15 or newer in the 24.x line to match CI. The supported Node versions are listed in `package.json`. Install the locked dependencies and run the local checks with npm.
 
 ```bash
-npm install
-```
-
-Run lint:
-
-```bash
+npm ci
 npm run lint
-```
-
-Run behavior tests:
-
-```bash
 npm test
-```
-
-Build the extension:
-
-```bash
 npm run build
 ```
 
-The Chrome-loadable extension output is written to:
+The tests run against local player-row fixtures without connecting to Chess.com. The build writes the unpacked extension to `dist/`.
 
-```text
-dist/
-```
+CI uses pnpm 10 with `pnpm install --frozen-lockfile`. Both package managers override the build tool’s `css-select` dependency so it can use the patched `css-what` parser. Revisit that override when CRXJS updates its HTML parser.
 
 ## Load Locally in Chrome
 

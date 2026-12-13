@@ -5,19 +5,11 @@
   }
   window.__cloakChessLoaded = true;
 
-  let isExtensionUpdate = false;
   let observer;
   let currentGameId = null;
-  let lastExtensionValues = {
-    username: null,
-    rating: null,
-    profilePic: null,
-    title: null,
-    countryClass: null
-  };
 
   let toggleStates = {
-    enabled: true,
+    enabled: false,
     hideRating: false,
     hideUsername: false,
     hideProfilePic: false,
@@ -189,8 +181,6 @@
   let opponentIdentity = null;
   let selfIdentity = null;
   let pendingUpdates = false;
-  let rafId = null;
-  let gameIdPollId = null;
   let originalStates = new WeakMap();
   const modifiedElements = new Set();
   const insertedElements = new Set();
@@ -283,7 +273,11 @@
   }
 
   function queryFirst(selectorList, root = document) {
-    return queryMatches(selectorList, root)[0] || null;
+    for (const selector of selectorList) {
+      const match = root.querySelector(selector);
+      if (match) return match;
+    }
+    return null;
   }
 
   function saveSettings(values) {
@@ -327,12 +321,15 @@
     return isPlayer(player) ? player : null;
   }
 
-  async function saveRecentGamePlayer(gameId, player) {
+  async function saveRecentGamePlayer(gameId, player, recentPlayers) {
     if (!gameId || !isPlayer(player)) return;
 
-    const values = await chrome.storage.local.get({ RECENT_GAME_PLAYERS: {} });
+    if (!recentPlayers) {
+      const values = await chrome.storage.local.get({ RECENT_GAME_PLAYERS: {} });
+      recentPlayers = values.RECENT_GAME_PLAYERS;
+    }
     const entries = {
-      ...values.RECENT_GAME_PLAYERS,
+      ...recentPlayers,
       [gameId]: {
         player: copyPlayer(player),
         updatedAt: Date.now()
@@ -413,6 +410,7 @@
   async function loadSettings() {
     const values = await chrome.storage.local.get(storageDefaults);
     applyStoredSettings(values);
+    if (!toggleStates.enabled) return;
 
     if (toggleStates.customPlayerEnabled) {
       if (!isPlayer(values.CUSTOM_PLAYER)) {
@@ -423,7 +421,7 @@
         await saveSettings({ FROZEN_PLAYER: copyPlayer(selectedUser) });
       }
     } else if (currentGameId && !getRecentGamePlayer(values, currentGameId)) {
-      await saveRecentGamePlayer(currentGameId, selectedUser);
+      await saveRecentGamePlayer(currentGameId, selectedUser, values.RECENT_GAME_PLAYERS);
     }
 
     return values;
@@ -510,6 +508,7 @@
 
     state.display.appliedValue = value;
     state.display.appliedPriority = priority;
+    if (currentValue === value && currentPriority === priority) return;
     if (value) {
       element.style.setProperty('display', value, priority);
     } else {
@@ -540,8 +539,6 @@
   }
 
   function restoreAllElements() {
-    isExtensionUpdate = true;
-
     for (const element of insertedElements) {
       element.remove?.();
     }
@@ -550,9 +547,13 @@
       const state = originalStates.get(element);
       if (!state || !element.isConnected) continue;
 
-      if (state.text) element.textContent = state.text.value;
-      if (state.className) element.className = state.className.value;
-      if (state.display) {
+      // A board flip can reuse the same elements for the other player's data.
+      // Only undo values that still belong to this extension.
+      if (state.text && element.textContent === state.text.applied) element.textContent = state.text.value;
+      if (state.className && element.className === state.className.applied) element.className = state.className.value;
+      if (state.display &&
+          element.style.getPropertyValue('display') === state.display.appliedValue &&
+          element.style.getPropertyPriority('display') === state.display.appliedPriority) {
         if (state.display.value) {
           element.style.setProperty('display', state.display.value, state.display.priority);
         } else {
@@ -560,6 +561,7 @@
         }
       }
       for (const [name, attribute] of state.attributes) {
+        if (element.getAttribute(name) !== attribute.applied) continue;
         if (attribute.had) {
           element.setAttribute(name, attribute.value);
         } else {
@@ -571,9 +573,6 @@
     modifiedElements.clear();
     insertedElements.clear();
     originalStates = new WeakMap();
-    window.setTimeout(() => {
-      isExtensionUpdate = false;
-    }, 0);
   }
 
   function pruneDetachedElements() {
@@ -618,52 +617,26 @@
   }
 
   function refreshOpponentRoot() {
-    const roots = getPlayerRoots();
-    const candidates = [roots.top, roots.bottom].filter(Boolean);
+    const { top, bottom } = getPlayerRoots();
+    const topId = getPlayerIdentity(top);
+    const bottomId = getPlayerIdentity(bottom);
+    // The pre-game screen can show only the local player.
+    if (!selfIdentity && bottomId && bottomId !== opponentIdentity) selfIdentity = bottomId;
+    const flipped = (opponentIdentity && bottomId === opponentIdentity) ||
+      (selfIdentity && topId === selfIdentity);
+    const nextRoot = flipped ? bottom : top;
+    const nextIdentity = flipped ? bottomId : topId;
+    if (nextIdentity && nextIdentity !== selfIdentity) opponentIdentity = nextIdentity;
 
-    if (!opponentIdentity && roots.top) {
-      opponentIdentity = getPlayerIdentity(roots.top);
-    }
-    if (!selfIdentity && roots.bottom) {
-      selfIdentity = getPlayerIdentity(roots.bottom);
-    }
-
-    let nextRoot = null;
-    if (opponentIdentity) {
-      nextRoot = candidates.find((root) => getPlayerIdentity(root) === opponentIdentity) || null;
-    }
-    if (!nextRoot && selfIdentity) {
-      nextRoot = candidates.find((root) => {
-        const identity = getPlayerIdentity(root);
-        return identity && identity !== selfIdentity;
-      }) || null;
-    }
-    if (!nextRoot && candidates.includes(opponentRoot)) nextRoot = opponentRoot;
-    if (!nextRoot) nextRoot = roots.top || roots.bottom || null;
-
-    const nextIdentity = getPlayerIdentity(nextRoot);
-    if (nextIdentity && nextIdentity !== selfIdentity) {
-      opponentIdentity = nextIdentity;
-    }
-
-    const rootChanged = nextRoot !== opponentRoot;
-    if (rootChanged) {
+    if (nextRoot !== opponentRoot) {
       restoreAllElements();
-      opponentRoot?.removeAttribute?.('data-cloakchess-opponent');
+      opponentRoot?.removeAttribute('data-cloakchess-opponent');
       opponentRoot = nextRoot;
     }
-
-    for (const root of candidates) {
-      if (root === opponentRoot && toggleStates.enabled) {
-        if (root.getAttribute('data-cloakchess-opponent') !== 'true') {
-          root.setAttribute('data-cloakchess-opponent', 'true');
-        }
-      } else if (root.hasAttribute('data-cloakchess-opponent')) {
-        root.removeAttribute('data-cloakchess-opponent');
-      }
+    if (opponentRoot && !opponentRoot.hasAttribute('data-cloakchess-opponent')) {
+      opponentRoot.setAttribute('data-cloakchess-opponent', 'true');
+      document.documentElement.setAttribute('data-cloakchess-initialized', 'true');
     }
-
-    return rootChanged;
   }
 
   function getOpponentElements(selectorList) {
@@ -676,19 +649,20 @@
     }
   }
 
-  function showElement(selectorList) {
-    for (const element of getOpponentElements(selectorList)) {
+  function showElements(selectorList) {
+    const elements = getOpponentElements(selectorList);
+    for (const element of elements) {
       showTrackedElement(element);
       markElementReady(element);
     }
+    return elements;
   }
 
   function updateUsername(newUsername) {
     if (!newUsername) return;
 
-    for (const element of getOpponentElements(selectors.username)) {
+    for (const element of showElements(selectors.username)) {
       setTrackedText(element, newUsername);
-      markElementReady(element);
 
       const memberLink = element.matches?.('a') ? element : element.closest?.('a[href]');
       if (memberLink) {
@@ -702,32 +676,29 @@
   function updateRating(newRating) {
     if (!newRating) return;
 
-    for (const element of getOpponentElements(selectors.rating)) {
+    for (const element of showElements(selectors.rating)) {
       setTrackedText(element, `(${newRating})`);
-      markElementReady(element);
     }
   }
 
   function updateProfilePic(imageUrl) {
     if (!imageUrl) return;
 
-    for (const element of getOpponentElements(selectors.profilePic)) {
+    for (const element of showElements(selectors.profilePic)) {
+      setTrackedAttribute(element, 'referrerpolicy', 'no-referrer');
       setTrackedAttribute(element, 'src', imageUrl);
       setTrackedAttribute(element, 'srcset', `${imageUrl} 1x, ${imageUrl} 2x`);
       setTrackedAttribute(element, 'data-src', null);
       setTrackedAttribute(element, 'data-srcset', null);
       setTrackedAttribute(element, 'alt', 'Anonymous opponent');
-      markElementReady(element);
     }
   }
 
   function updateTitle(newTitle) {
     if (!newTitle || !opponentRoot) return;
-    const existing = queryFirst(selectors.title, opponentRoot);
-
-    if (existing) {
-      setTrackedText(existing, newTitle);
-      markElementReady(existing);
+    const existing = showElements(selectors.title);
+    if (existing.length) {
+      for (const element of existing) setTrackedText(element, newTitle);
       return;
     }
 
@@ -745,12 +716,6 @@
     container.insertBefore(titleElement, container.firstChild);
   }
 
-  function hideBadge() {
-    for (const badge of getOpponentElements(selectors.badge)) {
-      setTrackedDisplay(badge, 'none', 'important');
-    }
-  }
-
   function updateCountryFlag(newCountryClass = 'country-no') {
     if (!newCountryClass) return;
     const countryBaseClasses = new Set([
@@ -759,7 +724,7 @@
       'cc-country-flag-small'
     ]);
 
-    for (const container of getOpponentElements(selectors.flag)) {
+    for (const container of showElements(selectors.flag)) {
       const nextClasses = [...container.classList].filter((className) => {
         return !className.startsWith('country-') || countryBaseClasses.has(className);
       });
@@ -767,16 +732,15 @@
       setTrackedClassName(container, [...new Set(nextClasses)].join(' '));
       if (container.hasAttribute('title')) setTrackedAttribute(container, 'title', 'Anonymous country');
       if (container.hasAttribute('aria-label')) setTrackedAttribute(container, 'aria-label', 'Anonymous country');
-      markElementReady(container);
     }
   }
 
   function disableCloakChess() {
-    setDocumentMode();
+    observer?.disconnect();
+    observer = null;
     restoreAllElements();
-    for (const root of Object.values(getPlayerRoots())) {
-      root?.removeAttribute?.('data-cloakchess-opponent');
-    }
+    opponentRoot?.removeAttribute('data-cloakchess-opponent');
+    opponentRoot = null;
   }
 
   function applyToggleStates() {
@@ -799,52 +763,48 @@
     if (shouldHideUsername) {
       hideElement(selectors.username);
     } else {
-      showElement(selectors.username);
-      updateUsername(lastExtensionValues.username);
+      updateUsername(selectedUser.username);
     }
 
     if (shouldHideRating) {
       hideElement(selectors.rating);
     } else {
-      showElement(selectors.rating);
-      updateRating(lastExtensionValues.rating);
+      updateRating(selectedUser.rating);
     }
 
     if (shouldHideProfilePic) {
       hideElement(selectors.profilePic);
     } else {
-      showElement(selectors.profilePic);
-      updateProfilePic(lastExtensionValues.profilePic);
+      updateProfilePic(selectedUser.profilePic);
     }
 
     if (shouldHideTitle) {
       hideElement(selectors.title);
     } else {
-      showElement(selectors.title);
-      updateTitle(lastExtensionValues.title);
+      updateTitle(selectedUser.title);
     }
 
     if (shouldHideCountry) {
       hideElement(selectors.flag);
     } else {
-      showElement(selectors.flag);
-      updateCountryFlag(lastExtensionValues.countryClass);
+      updateCountryFlag(selectedUser.countryClass);
     }
 
     if (shouldHideConnection) {
       hideElement(selectors.connection);
     } else {
-      showElement(selectors.connection);
+      showElements(selectors.connection);
     }
 
-    hideBadge();
+    hideElement(selectors.badge);
   }
 
   async function choosePlayerForGame(gameId) {
     const values = await chrome.storage.local.get({ RECENT_GAME_PLAYERS: {} });
+    if (gameId !== currentGameId || !toggleStates.enabled || !toggleStates.randomizeEnabled) return;
     const storedPlayer = getRecentGamePlayer(values, gameId);
     selectedUser = storedPlayer || getDifferentRandomUser();
-    if (!storedPlayer) await saveRecentGamePlayer(gameId, selectedUser);
+    if (!storedPlayer) await saveRecentGamePlayer(gameId, selectedUser, values.RECENT_GAME_PLAYERS);
   }
 
   async function persistSelectedUser() {
@@ -861,72 +821,65 @@
     if (pendingUpdates) return;
     pendingUpdates = true;
     requestAnimationFrame(() => {
-      updateAllElements();
       pendingUpdates = false;
+      updateAllElements();
     });
   }
 
-  function handleGameChange() {
-    if (document.hidden || rafId) return;
+  async function handleGameChange() {
+    if (document.hidden) return;
+    const gameId = getGameIdFromUrl();
+    if (gameId === currentGameId) return;
 
-    rafId = requestAnimationFrame(async () => {
-      try {
-        const newGameId = getGameIdFromUrl();
-        const gameChanged = newGameId !== currentGameId;
-
-        if (gameChanged) {
-          currentGameId = newGameId;
-          opponentIdentity = null;
-        }
-
-        const rootChanged = refreshOpponentRoot();
-
-        if (gameChanged && newGameId && toggleStates.randomizeEnabled && !toggleStates.customPlayerEnabled) {
-          await choosePlayerForGame(newGameId);
-        }
-
-        if (gameChanged || rootChanged) scheduleUpdate();
-      } catch (error) {
-        console.warn('CloakChess failed to handle a game change:', error);
-      } finally {
-        rafId = null;
+    currentGameId = gameId;
+    opponentIdentity = null;
+    if (!toggleStates.enabled) return;
+    try {
+      if (gameId && toggleStates.randomizeEnabled) {
+        await choosePlayerForGame(gameId);
       }
-    });
+    } catch (error) {
+      console.warn('CloakChess failed to handle a game change:', error);
+    }
+    scheduleUpdate();
   }
 
-  function startGameIdPolling() {
-    if (gameIdPollId) return;
-    gameIdPollId = window.setInterval(handleGameChange, 1000);
-    window.addEventListener('popstate', handleGameChange, { passive: true });
+  function watchGameChanges() {
+    if (window.navigation) {
+      window.navigation.addEventListener('currententrychange', handleGameChange);
+    } else {
+      // Older browsers don't emit an event for history.pushState().
+      window.setInterval(handleGameChange, 1000);
+      window.addEventListener('popstate', handleGameChange);
+    }
     document.addEventListener('visibilitychange', handleGameChange, { passive: true });
   }
 
-  function nodeTouchesPlayerRoot(node) {
-    if (!node || node.nodeType !== 1) return false;
-    return Boolean(
-      node.matches?.(playerRootSelector) ||
-      node.closest?.(playerRootSelector) ||
-      node.querySelector?.(playerRootSelector)
-    );
+  function containsPlayerRoot(nodes) {
+    for (const node of nodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches(playerRootSelector) || (node.childElementCount && node.querySelector(playerRootSelector))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function isRelevantMutation(mutation) {
-    const target = mutation.target?.nodeType === 3 ? mutation.target.parentElement : mutation.target;
-    if (nodeTouchesPlayerRoot(target)) return true;
-
-    if (mutation.type === 'attributes' && mutation.attributeName === 'class') {
-      return Boolean(target?.matches?.('chess-board, wc-chess-board, [id*="board"]'));
+    const target = mutation.target.nodeType === 3 ? mutation.target.parentElement : mutation.target;
+    if (target?.closest(playerRootSelector)) {
+      // Clocks and captured pieces update frequently and carry no player details.
+      return !target.closest('.clock-component, .player-clock, wc-captured-pieces, .player-pieces');
     }
-
-    return [...mutation.addedNodes, ...mutation.removedNodes].some(nodeTouchesPlayerRoot);
+    if (mutation.type !== 'childList') return false;
+    return containsPlayerRoot(mutation.addedNodes) || containsPlayerRoot(mutation.removedNodes);
   }
 
   function monitorDomChanges() {
     if (observer || !document.body) return;
 
     observer = new MutationObserver((mutations) => {
-      if (isExtensionUpdate || !mutations.some(isRelevantMutation)) return;
-      scheduleUpdate();
+      if (mutations.some(isRelevantMutation)) scheduleUpdate();
     });
 
     observer.observe(document.body, {
@@ -934,30 +887,16 @@
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['src', 'srcset', 'data-src', 'data-srcset', 'class', 'style', 'alt', 'href', 'aria-label', 'title']
+      attributeFilter: ['src', 'srcset', 'data-src', 'data-srcset', 'class', 'id', 'style', 'alt', 'href', 'aria-label', 'title']
     });
   }
 
   function updateAllElements() {
-    if (!selectedUser) selectedUser = getRandomUser();
-
     pruneDetachedElements();
-    lastExtensionValues = copyPlayer(selectedUser);
-    document.documentElement?.setAttribute('data-cloakchess-initialized', 'true');
-    isExtensionUpdate = true;
     applyToggleStates();
-    monitorDomChanges();
-    window.setTimeout(() => {
-      isExtensionUpdate = false;
-    }, 0);
-  }
-
-  function retryUpdate(attempt = 0) {
-    if (attempt >= 8) return;
-    window.setTimeout(() => {
-      updateAllElements();
-      retryUpdate(attempt + 1);
-    }, 250);
+    // Discard our synchronous writes without ignoring later page updates.
+    observer?.takeRecords();
+    if (toggleStates.enabled) monitorDomChanges();
   }
 
   function updateCustomPlayer(patch) {
@@ -980,8 +919,6 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    isExtensionUpdate = true;
-
     const toggleActions = {
       HIDE_RATING: 'hideRating',
       HIDE_USERNAME: 'hideUsername',
@@ -1040,16 +977,18 @@
       }
     }
 
-    window.setTimeout(() => {
-      isExtensionUpdate = false;
-    }, 0);
     sendResponse({ status: 'success' });
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
-    const relevantKeys = new Set(Object.keys(storageDefaults));
-    if (!Object.keys(changes).some((key) => relevantKeys.has(key))) return;
+    const keys = Object.keys(changes).filter((key) => Object.hasOwn(storageDefaults, key));
+    if (!keys.length) return;
+    if (keys.length === 1 && keys[0] === 'RECENT_GAME_PLAYERS') {
+      const player = changes.RECENT_GAME_PLAYERS.newValue?.[currentGameId]?.player;
+      if (!toggleStates.enabled || !toggleStates.randomizeEnabled || !player ||
+          Object.keys(selectedUser).every((key) => player[key] === selectedUser[key])) return;
+    }
 
     loadSettings()
       .then(scheduleUpdate)
@@ -1062,22 +1001,17 @@
       console.warn('CloakChess failed to load settings:', error);
     });
 
-    const start = () => {
-      settingsPromise.finally(() => {
-        updateAllElements();
-        retryUpdate();
-      });
-    };
+    const start = () => settingsPromise.then(scheduleUpdate);
 
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
-      requestAnimationFrame(start);
+      start();
     } else {
-      window.addEventListener('DOMContentLoaded', () => requestAnimationFrame(start), { once: true });
+      window.addEventListener('DOMContentLoaded', start, { once: true });
     }
   }
 
   initializeExtension();
-  startGameIdPolling();
+  watchGameChanges();
 
   window.__cloakChessRefresh = () => {
     loadSettings()
